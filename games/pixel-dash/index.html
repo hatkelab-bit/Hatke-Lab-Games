@@ -1,1 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>HatkeLab — Pixel Dash</title>
+<style>
+  :root { color-scheme: dark; --ink:#f5f7ff; --muted:#a8b4cc; --cyan:#55e6dc; --pink:#ff6b9d; --panel:#172338; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; background:#0b1220; color:var(--ink); font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  body { display:grid; place-items:center; padding:18px; overflow-x:hidden; }
+  .shell { width:min(100%, 900px); }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0 0 14px; }
+  .brand { display:flex; align-items:center; gap:11px; }
+  .mark { width:42px; height:42px; display:grid; place-items:center; background:var(--cyan); color:#10202b; font-weight:1000; font-size:21px; box-shadow:4px 4px 0 #247d83; }
+  h1 { font-size:clamp(17px,3vw,23px); margin:0; letter-spacing:1px; }
+  .sub { color:var(--muted); font-size:10px; margin-top:4px; letter-spacing:2px; }
+  .tag { border:1px solid #31415c; border-radius:5px; padding:7px 10px; color:var(--cyan); font-size:10px; letter-spacing:1px; white-space:nowrap; }
+  .game-card { background:#111c2d; border:1px solid #2b3b56; padding:12px; box-shadow:0 18px 60px #0008; }
+  .hud { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:2px 2px 12px; }
+  .stat { min-width:0; }
+  .stat small { display:block; color:var(--muted); font-size:9px; letter-spacing:1.5px; }
+  .stat strong { display:block; font-size:clamp(16px,3vw,22px); margin-top:3px; }
+  .best strong { color:#ffd166; }
+  .canvas-wrap { position:relative; background:#101b2b; border:2px solid #344761; overflow:hidden; }
+  canvas { display:block; width:100%; height:auto; image-rendering:pixelated; image-rendering:crisp-edges; touch-action:none; }
+  .overlay { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:20px; background:#091321b8; backdrop-filter:blur(2px); }
+  .overlay.hidden { display:none; }
+  .pixel-title { color:var(--cyan); font-size:clamp(23px,5vw,42px); line-height:1.15; text-shadow:4px 4px 0 #14515b; margin:0 0 10px; letter-spacing:2px; }
+  .overlay p { max-width:420px; color:#d4deef; font-size:12px; line-height:1.7; margin:4px 0 18px; }
+  button { font:inherit; cursor:pointer; border:0; }
+  .primary { background:var(--cyan); color:#10202b; font-weight:1000; padding:13px 22px; box-shadow:4px 4px 0 #247d83; letter-spacing:1px; }
+  .primary:active { transform:translate(2px,2px); box-shadow:2px 2px 0 #247d83; }
+  .controls { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 2px 2px; }
+  .hint { color:var(--muted); font-size:10px; line-height:1.6; }
+  .touch { display:flex; gap:9px; }
+  .touch button { min-width:76px; min-height:48px; padding:9px 14px; background:#20314b; color:var(--ink); border:1px solid #3b5274; box-shadow:0 3px 0 #0a101b; font-weight:bold; }
+  .touch button:active { transform:translateY(2px); box-shadow:none; background:#2b4568; }
+  footer { text-align:center; color:#70809b; font-size:9px; letter-spacing:1.5px; margin-top:13px; }
+  @media (max-width:520px) {
+    body { padding:10px; }
+    .game-card { padding:8px; }
+    .controls { align-items:flex-end; }
+    .hint { max-width:130px; }
+    .touch button { min-width:66px; }
+  }
+</style>
+</head>
+<body>
+<main class="shell">
+  <header>
+    <div class="brand"><div class="mark">H</div><div><h1>HATKELAB</h1><div class="sub">PIXEL ARCADE / 001</div></div></div>
+    <div class="tag">● GAME ON</div>
+  </header>
+  <section class="game-card">
+    <div class="hud">
+      <div class="stat"><small>SCORE</small><strong id="score">00000</strong></div>
+      <div class="stat best"><small>BEST</small><strong id="best">00000</strong></div>
+      <div class="stat"><small>COINS</small><strong id="coins">0</strong></div>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="game" width="800" height="420" aria-label="Pixel Dash endless runner game"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="pixel-title" id="overlayTitle">PIXEL DASH</h2>
+        <p id="overlayText">A tiny hero. A very long run.<br>Jump over the glitches, collect coins and chase your high score.</p>
+        <button class="primary" id="startBtn">START RUN ▶</button>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="hint">SPACE / ↑ / W to jump<br>Tap the screen or use the button</div>
+      <div class="touch">
+        <button id="jumpBtn" aria-label="Jump">▲ JUMP</button>
+        <button id="restartBtn" aria-label="Restart">↻ RESET</button>
+      </div>
+    </div>
+  </section>
+  <footer>MADE FOR THE CURIOUS · HATKELAB</footer>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const $ = id => document.getElementById(id);
+  const W = canvas.width, H = canvas.height, ground = 344;
+  let state = 'ready', score = 0, coins = 0, best = 0, speed = 5;
+  let frame = 0, spawnIn = 70, coinSpawnIn = 115, obstacles = [], pickups = [], particles = [];
+  let lastTime = 0, accumulator = 0;
+  const step = 1000 / 60;
+  try { best = Number(localStorage.getItem('hatkelab_pixel_dash_best') || 0); } catch(e) {}
+  $('best').textContent = String(best).padStart(5,'0');
 
+  const player = { x:112, y:ground-42, w:30, h:42, vy:0, grounded:true, coyote:0, jumpBuffer:0, anim:0 };
+  const rand = (a,b) => Math.random() * (b-a) + a;
+
+  function reset() {
+    score=0; coins=0; speed=5; frame=0; spawnIn=65; coinSpawnIn=100;
+    obstacles=[]; pickups=[]; particles=[];
+    Object.assign(player,{y:ground-42,vy:0,grounded:true,coyote:0,jumpBuffer:0,anim:0});
+    updateHud();
+  }
+  function start() {
+    reset(); state='playing'; $('overlay').classList.add('hidden');
+    lastTime=performance.now(); requestAnimationFrame(loop);
+  }
+  function endGame() {
+    state='over';
+    const final = Math.floor(score);
+    if (final > best) {
+      best=final;
+      try { localStorage.setItem('hatkelab_pixel_dash_best', String(best)); } catch(e) {}
+    }
+    updateHud();
+    $('overlayTitle').textContent='RUN OVER';
+    $('overlayText').innerHTML=`You scored <b style="color:#55e6dc">${final}</b> points and collected <b style="color:#ffd166">${coins}</b> coins.<br>${final >= best ? 'New high score. Nice run!' : 'One more run. You can beat that.'}`;
+    $('startBtn').textContent='PLAY AGAIN ▶';
+    $('overlay').classList.remove('hidden');
+  }
+  function updateHud() {
+    $('score').textContent=String(Math.floor(score)).padStart(5,'0');
+    $('best').textContent=String(best).padStart(5,'0');
+    $('coins').textContent=coins;
+  }
+  function jump() {
+    if (state !== 'playing') return;
+    player.jumpBuffer=8;
+  }
+  function spawnObstacle() {
+    const tall = Math.random() < .42;
+    const h = tall ? rand(48,65) : rand(27,39);
+    const w = tall ? rand(25,34) : rand(28,43);
+    obstacles.push({x:W+20,y:ground-h,w,h,type:tall?'tower':'blob'});
+  }
+  function spawnCoin() {
+    const y = [ground-68,ground-105,ground-145][Math.floor(rand(0,3))];
+    pickups.push({x:W+20,y,r:9,phase:rand(0,6)});
+  }
+  function burst(x,y,color,count=8) {
+    for(let i=0;i<count;i++) particles.push({x,y,vx:rand(-2.5,2.5),vy:rand(-3,1),life:rand(15,28),color});
+  }
+  function update() {
+    if(state!=='playing') return;
+    frame++; score += speed*.085; speed=Math.min(11.5,5+score/650);
+    player.anim++;
+    if(player.grounded) player.coyote=7; else player.coyote=Math.max(0,player.coyote-1);
+    if(player.jumpBuffer>0) {
+      if(player.grounded || player.coyote>0) {
+        player.vy=-12.7; player.grounded=false; player.coyote=0;
+        burst(player.x+12,ground-3,'#55e6dc',5);
+      }
+      player.jumpBuffer--;
+    }
+    player.vy += .62; player.y += player.vy;
+    if(player.y+player.h>=ground) { player.y=ground-player.h; player.vy=0; player.grounded=true; }
+    spawnIn--; if(spawnIn<=0){spawnObstacle();spawnIn=rand(66,105)*(5/speed);}
+    coinSpawnIn--; if(coinSpawnIn<=0){spawnCoin();coinSpawnIn=rand(95,145);}
+    obstacles.forEach(o=>o.x-=speed);
+    pickups.forEach(c=>{c.x-=speed;c.phase+=.12;});
+    obstacles=obstacles.filter(o=>o.x+o.w>-10);
+    pickups=pickups.filter(c=>c.x+c.r>-10);
+    for(let i=pickups.length-1;i>=0;i--){
+      const c=pickups[i];
+      if(player.x+player.w>c.x-c.r && player.x<c.x+c.r && player.y+player.h>c.y-c.r && player.y<c.y+c.r){
+        coins++; score+=25; burst(c.x,c.y,'#ffd166',12); pickups.splice(i,1);
+      }
+    }
+    for(const o of obstacles){
+      const pad=5;
+      if(player.x+player.w-pad>o.x+4 && player.x+pad<o.x+o.w-3 && player.y+player.h-pad>o.y+3 && player.y+pad<o.y+o.h-2){
+        endGame(); return;
+      }
+    }
+    particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.12;p.life--;});
+    particles=particles.filter(p=>p.life>0);
+    updateHud();
+  }
+
+  function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));}
+  function drawBackground() {
+    const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#152943');g.addColorStop(1,'#263a53');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    // Pixel stars
+    for(let i=0;i<48;i++){
+      const x=(i*173-frame*.25)%(W+20), y=(i*71)%220;
+      rect(x,y,2,2,i%3===0?'#8ab5cb':'#52718c');
+    }
+    // Distant block skyline
+    for(let i=0;i<12;i++){
+      const bw=55, x=((i*bw*1.55-frame*.65)%(W+bw)+W+bw)%(W+bw)-bw;
+      const bh=55+(i*37)%85;
+      rect(x,ground-bh,bw,bh,'#1b3048');
+      for(let wy=ground-bh+12;wy<ground-10;wy+=18)
+        for(let wx=x+10;wx<x+bw-6;wx+=18) rect(wx,wy,6,7,'#31516a');
+    }
+    rect(0,ground,W,H-ground,'#182638');
+    rect(0,ground,W,5,'#55e6dc');
+    for(let x=-(frame*speed*.7%48);x<W;x+=48) {
+      rect(x,ground+22,23,3,'#2d4358');
+      rect(x+26,ground+39,10,3,'#2d4358');
+    }
+  }
+  function drawPlayer() {
+    const x=player.x,y=player.y, bob=player.grounded?Math.sin(player.anim*.23)*1.5:0;
+    // shadow
+    ctx.globalAlpha=.25;rect(x-3,ground+3,37,5,'#000');ctx.globalAlpha=1;
+    // scarf
+    rect(x-8,y+13+bob,12,6,'#ff6b9d');rect(x-12,y+17+bob,7,5,'#ff6b9d');
+    // body and head
+    rect(x+5,y+15+bob,23,25,'#55e6dc');
+    rect(x+3,y+2+bob,25,19,'#f4c99a');
+    rect(x+1,y+8+bob,29,10,'#f4c99a');
+    rect(x+1,y+1+bob,29,7,'#26344d');
+    rect(x+4,y-3+bob,22,6,'#ff6b9d');
+    rect(x+19,y+9+bob,4,5,'#142238');
+    rect(x+9,y+23+bob,5,5,'#2b6f79');
+    // legs animate
+    if(player.grounded && Math.floor(player.anim/7)%2===0){rect(x+5,y+37,8,7,'#f4c99a');rect(x+21,y+36,8,7,'#f4c99a');}
+    else {rect(x+3,y+37,8,7,'#f4c99a');rect(x+19,y+37,8,7,'#f4c99a');}
+  }
+  function drawObstacle(o) {
+    if(o.type==='tower'){
+      rect(o.x,o.y,o.w,o.h,'#ff6b9d');rect(o.x+5,o.y+7,o.w-10,7,'#a93e71');
+      rect(o.x+7,o.y+21,5,5,'#ffe3a6');rect(o.x+o.w-12,o.y+21,5,5,'#ffe3a6');
+      rect(o.x+4,o.y+o.h-7,o.w-8,7,'#b83f78');
+    } else {
+      rect(o.x+5,o.y+7,o.w-10,o.h-7,'#ff9b63');rect(o.x,o.y+14,o.w,o.h-14,'#ff9b63');
+      rect(o.x+7,o.y+2,7,8,'#ffbd7c');rect(o.x+o.w-14,o.y+2,7,8,'#ffbd7c');
+      rect(o.x+9,o.y+13,4,5,'#26344d');rect(o.x+o.w-14,o.y+13,4,5,'#26344d');
+    }
+  }
+  function draw() {
+    drawBackground();
+    pickups.forEach(c=>{
+      const yy=c.y+Math.sin(c.phase)*4;
+      rect(c.x-7,yy-9,14,18,'#ffd166');rect(c.x-4,yy-6,8,12,'#fff0a6');rect(c.x-1,yy-4,3,8,'#d99136');
+    });
+    obstacles.forEach(drawObstacle);
+    particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life/28);rect(p.x,p.y,4,4,p.color);});ctx.globalAlpha=1;
+    drawPlayer();
+    // small top-right distance marker
+    rect(W-116,18,94,4,'#314b64');rect(W-116,18,Math.min(94,score/12),4,'#55e6dc');
+    ctx.fillStyle='#a8b4cc';ctx.font='10px monospace';ctx.fillText('RUN DISTANCE',W-116,36);
+  }
+  function loop(t) {
+    if(state!=='playing') return;
+    const delta=Math.min(50,t-lastTime);lastTime=t;accumulator+=delta;
+    while(accumulator>=step){update();accumulator-=step;if(state!=='playing')break;}
+    draw();
+    if(state==='playing')requestAnimationFrame(loop);
+  }
+  function actionKey(e) {
+    if(['Space','ArrowUp','KeyW'].includes(e.code)){
+      e.preventDefault();
+      if(state==='ready'||state==='over') start(); else jump();
+    }
+    if(e.code==='KeyR'){e.preventDefault();start();}
+  }
+  window.addEventListener('keydown',actionKey);
+  $('startBtn').addEventListener('click',start);
+  $('restartBtn').addEventListener('click',start);
+  $('jumpBtn').addEventListener('pointerdown',e=>{e.preventDefault();if(state==='ready'||state==='over')start();else jump();});
+  canvas.addEventListener('pointerdown',e=>{e.preventDefault();if(state==='ready'||state==='over')start();else jump();});
+  // Initial attract screen
+  draw();
+})();
+</script>
+</body>
+</html>
